@@ -1,0 +1,6 @@
+# Keep text files LF in the repository and in working trees.
+* text=auto eol=lf
+
+# Pinned upstream artifacts are checksummed byte-for-byte: never convert EOLs.
+vectors/tap-21/*.json -text
+vectors/tap-21/TAP-21.md -text

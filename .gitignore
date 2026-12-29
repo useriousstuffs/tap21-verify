@@ -1,0 +1,17 @@
+# Python bytecode and caches
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.hypothesis/
+
+# Build and distribution
+build/
+dist/
+*.egg-info/
+.venv/
+venv/
+
+# Local environment
+.env
