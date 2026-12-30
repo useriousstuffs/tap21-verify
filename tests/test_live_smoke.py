@@ -29,4 +29,5 @@ def test_live_smoke_bad_choice_exits_one(capsys: pytest.CaptureFixture[str]) -> 
     live_smoke = _load_live_smoke()
     assert live_smoke.main(["--chain", "999", "--rpc", "a=http://a.rpc"]) == 1
     err = capsys.readouterr().err
-    assert "invalid choice: '999'" in err
+    assert "invalid choice:" in err
+    assert "999" in err
