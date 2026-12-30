@@ -105,6 +105,10 @@ def test_to_hex_lowercases() -> None:
 
 
 def test_is_hex_string_and_equals() -> None:
+    assert is_hex_string("0x", 0)
+    assert not is_hex_string("0x", 1)
+    assert not is_hex_string("0x00", 0)
+    assert is_hex_string("0x00", 1)
     assert is_hex_string("0x" + "ab" * 32, 32)
     assert is_hex_string("0x" + "AB" * 32, 32)
     assert not is_hex_string("0X" + "ab" * 32, 32)
@@ -395,9 +399,9 @@ def test_trie_empty_root() -> None:
 def test_trie_rejects_bad_arguments() -> None:
     trie = MiniTrie(TRIE_KEYS)
     proof = [to_hex(n) for n in trie.proof(b"a")]
-    with pytest.raises(Reject):
+    with pytest.raises(InvalidTrie, match="invalid trie root"):
         walk_proof("0x1234", b"a", proof)
-    with pytest.raises(Reject):
+    with pytest.raises(InvalidTrie, match="invalid trie key"):
         walk_proof(trie.root, "0x1", proof)
     with pytest.raises(InvalidTrie, match="secure-mode key"):
         walk_proof(trie.root, b"short", proof, secure=True)
@@ -405,8 +409,10 @@ def test_trie_rejects_bad_arguments() -> None:
         walk_proof(trie.root, b"a", "0x80")
     with pytest.raises(InvalidTrie, match="not a list"):
         walk_proof(trie.root, b"a", None)
-    with pytest.raises(Reject):
+    with pytest.raises(InvalidTrie, match="invalid proof node"):
         walk_proof(trie.root, b"a", ["0xzz"])
+    with pytest.raises(InvalidTrie, match="invalid proof node"):
+        walk_proof(trie.root, b"a", [None])
 
 
 def test_trie_rejects_tampering_and_extra_or_missing_nodes() -> None:

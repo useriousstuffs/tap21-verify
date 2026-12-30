@@ -4,6 +4,7 @@ from __future__ import annotations
 import copy
 import hashlib
 import json
+import math
 from collections.abc import Mapping
 from dataclasses import dataclass, replace
 from pathlib import Path
@@ -152,8 +153,23 @@ class Capture:
 # ---------------------------------------------------------------------------
 
 
+#: Upper bound on decimal digits in a JSON integer literal.  Keeps behaviour
+#: identical on Python 3.10 (no int-string limit) and 3.11+ (4300-digit limit).
+MAX_JSON_INT_DIGITS = 1000
+
+
 def loads_strict(text: str | bytes | bytearray) -> Any:
-    """Parse JSON rejecting duplicate object keys and NaN/Infinity constants."""
+    """Parse JSON rejecting duplicate keys, non-finite numbers and deep nesting.
+
+    Beyond plain :func:`json.loads`, this rejects duplicate object keys,
+    ``NaN``/``Infinity`` constants, floats that overflow to infinity, integer
+    literals longer than :data:`MAX_JSON_INT_DIGITS` digits (so acceptance does
+    not depend on the Python version's int-string conversion limit), and
+    nesting deep enough to exhaust the recursion limit.  Every failure is a
+    :class:`CaptureError`.
+    """
+    if not isinstance(text, (str, bytes, bytearray)):
+        raise CaptureError("capture JSON must be text or UTF-8 bytes")
 
     def _no_duplicates(pairs: list[tuple[str, Any]]) -> dict[str, Any]:
         out: dict[str, Any] = {}
@@ -166,12 +182,36 @@ def loads_strict(text: str | bytes | bytearray) -> Any:
     def _bad_constant(name: str) -> Any:
         raise CaptureError(f"invalid JSON constant {name}")
 
+    def _parse_int(literal: str) -> int:
+        if len(literal) > MAX_JSON_INT_DIGITS:
+            raise CaptureError(f"invalid JSON: integer literal exceeds {MAX_JSON_INT_DIGITS} digits")
+        return int(literal)
+
+    def _parse_float(literal: str) -> float:
+        try:
+            value = float(literal)
+        except ValueError as exc:
+            raise CaptureError(f"invalid JSON: {exc}") from exc
+        if not math.isfinite(value):
+            raise CaptureError("invalid JSON: non-finite number")
+        return value
+
     try:
-        return json.loads(text, object_pairs_hook=_no_duplicates, parse_constant=_bad_constant)
+        return json.loads(
+            text,
+            object_pairs_hook=_no_duplicates,
+            parse_constant=_bad_constant,
+            parse_int=_parse_int,
+            parse_float=_parse_float,
+        )
     except json.JSONDecodeError as exc:
         raise CaptureError(f"invalid JSON: {exc}") from exc
-    except UnicodeDecodeError as exc:  # bytes input that is not UTF-8
+    except UnicodeDecodeError as exc:  # bytes input that is not UTF-8 (or a str with lone surrogates)
         raise CaptureError(f"invalid UTF-8 in capture: {exc}") from exc
+    except RecursionError as exc:
+        raise CaptureError("invalid JSON: nesting is too deep") from exc
+    except ValueError as exc:
+        raise CaptureError(f"invalid JSON: {exc}") from exc
 
 
 def _mapping(value: Any, what: str) -> dict[str, Any]:

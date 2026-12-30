@@ -44,7 +44,7 @@ def is_hex_string(value: object, byte_length: int) -> bool:
         isinstance(value, str)
         and len(value) == 2 + 2 * byte_length
         and value.startswith("0x")
-        and is_hex_digits(value[2:])
+        and all(ch in _HEX_DIGITS for ch in value[2:])
     )
 
 

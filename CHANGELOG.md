@@ -1,5 +1,47 @@
 # Changelog
 
+## Unreleased
+
+### Fixed
+
+- `loads_strict` and JSON-RPC response parsing no longer leak `ValueError`
+  or `RecursionError` on hostile JSON: integers over 1000 digits, float
+  literals that overflow to infinity, deeply nested arrays/objects and
+  non-text capture input are rejected as `CaptureError` / `TransportError`.
+- JSON-RPC envelope `id` must be the integer request id; `true` and `1.0`
+  no longer match `1` through Python equality.
+- `validate_url` now requires a hostname and a valid non-zero port, so
+  host-less authorities (`http://:8545`), invalid ports and malformed IPv6
+  literals fail with `ConfigurationError` before any connection attempt.
+- `walk_proof` reports malformed roots, keys and proof-node encodings as
+  `InvalidTrie` (still a `Reject` subclass) instead of a bare `Reject`.
+- `format_report_text` resolves chain names through the chain registry
+  instead of a hard-coded chain list.
+- `is_hex_string("0x", 0)` now returns `True` for a zero-length byte string.
+
+### Changed
+
+- Package version is single-sourced in `tap21_verify/_version.py`; hatchling
+  reads it dynamically and the RPC `User-Agent` uses it.
+- `pyproject.toml` uses PEP 639 license metadata, requires
+  `hatchling>=1.27`, and configures a 95% branch-coverage floor.
+- `docs/conformance.md` relative links fixed.
+
+### Added
+
+- `CONTRIBUTING.md`, `SECURITY.md`, issue templates and a pull-request
+  template.
+- `release.yml` workflow: publishes to PyPI via trusted publishing when a
+  GitHub Release is published, after checking the tag against
+  `_version.py` and smoke-testing the wheel offline. All actions are pinned
+  by commit SHA.
+- Dependabot configuration for `pip` and `github-actions`.
+- CI hardening: least-privilege permissions, concurrency group, job
+  timeouts, linting of `scripts/`, and a wheel smoke test run outside the
+  checkout so `check-vectors` must use the vectors bundled in the wheel.
+- Regression tests for every fix above (598 tests total; 97.55% branch
+  coverage).
+
 ## 0.1.0 - 2026-12-29
 
 Initial prototype release of the independent, zero-dependency Python

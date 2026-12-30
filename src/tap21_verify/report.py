@@ -6,6 +6,7 @@ from collections.abc import Mapping
 from typing import Any
 
 from .chains import get_chain
+from .errors import ConfigurationError
 from .outcomes import exit_code_for_summary
 
 REPORT_SCHEMA = "report-v1"
@@ -30,7 +31,10 @@ def _abbrev(value: Any, limit: int = 96) -> str:
 def format_report_text(report: Mapping[str, Any]) -> str:
     """Multi-line human summary of a ``report-v1`` dictionary."""
     chain_id = report["chainId"]
-    chain_name = get_chain(chain_id).name if chain_id in (56, 8453, 196) else str(chain_id)
+    try:
+        chain_name = get_chain(chain_id).name
+    except (ConfigurationError, TypeError):
+        chain_name = str(chain_id)
     block = report["block"]
     header = f"chain {chain_id} ({chain_name})  policy {report['policy']}  state root: {report['stateRootReason']}"
     block_line = (

@@ -8,6 +8,7 @@ with a transport.
 """
 from __future__ import annotations
 
+from ._version import __version__
 from .abi import (
     SEL_CPU_AT,
     SEL_CPU_COUNT,
@@ -127,8 +128,6 @@ from .session import (
 )
 from .trie import walk_proof
 from .vectors import ROW_NAMES, CaseResult, RowResult, VectorReport, format_vector_report, run_vectors
-
-__version__ = "0.1.0"
 
 __all__ = [
     "AGREEMENT_MODES",

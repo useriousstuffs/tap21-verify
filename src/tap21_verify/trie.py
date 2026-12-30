@@ -1,7 +1,7 @@
 """Merkle-Patricia proof walking, plain and secure (TAP-21 §5)."""
 from __future__ import annotations
 
-from .errors import InvalidTrie
+from .errors import InvalidTrie, Reject
 from .hex import decode_hex
 from .keccak import keccak256
 from .rlp import RlpItem, decode_rlp, encoded_length
@@ -54,17 +54,27 @@ def walk_proof(root: HexLike, key: HexLike, proof: object, secure: bool = False)
     """Walk a Merkle-Patricia proof per TAP-21 §5.
 
     Return the non-empty value bytes, ``None`` when the proof shows the key is
-    absent, or raise :class:`~tap21_verify.errors.Reject` if the proof is invalid.
+    absent, or raise :class:`InvalidTrie` (a :class:`~tap21_verify.errors.Reject`
+    subclass) for any malformed root, key, proof entry or node.
     """
-    root_bytes = decode_hex(root, 32)
-    key_bytes = decode_hex(key)
+    try:
+        root_bytes = decode_hex(root, 32)
+    except Reject as exc:
+        raise InvalidTrie(f"invalid trie root: {exc}") from exc
+    try:
+        key_bytes = decode_hex(key)
+    except Reject as exc:
+        raise InvalidTrie(f"invalid trie key: {exc}") from exc
     if secure and len(key_bytes) != 32:
         raise InvalidTrie("secure-mode key must be 32 bytes")
     if not isinstance(proof, (list, tuple)):
         raise InvalidTrie("proof is not a list")
     nodes: list[bytes] = []
     for entry in proof:
-        nodes.append(decode_hex(entry))
+        try:
+            nodes.append(decode_hex(entry))
+        except Reject as exc:
+            raise InvalidTrie(f"invalid proof node encoding: {exc}") from exc
 
     if root_bytes == EMPTY_TRIE_ROOT:
         if not nodes or (len(nodes) == 1 and nodes[0] == b"\x80"):

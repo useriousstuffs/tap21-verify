@@ -1,10 +1,14 @@
 # tap21-verify
 
+[![CI](https://github.com/zynorr/tap21-verify/actions/workflows/ci.yml/badge.svg)](https://github.com/zynorr/tap21-verify/actions/workflows/ci.yml)
+[![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
+
 **An independent, zero-dependency Python implementation of TAP-21
 Proof-Verified Reads, with an offline conformance CLI.**
 
 Python >= 3.10, no runtime dependencies, MIT. Package `tap21-verify`,
-CLI `tap21-verify`. Status: prototype (`0.1.0`, not yet on PyPI).
+CLI `tap21-verify`. Status: prototype (`0.1.0`, not yet on PyPI, not yet
+independently audited).
 
 ## Why this exists
 
@@ -64,6 +68,20 @@ errors. `check-vectors` exits 0 or 1 only.
 | `verify-file --chain ID --capture FILE --path PATH --file LOCAL [--policy ...] [--json]` | check local file bytes against a proven fileInfo |
 | `verify-site ... [--rpc NAME=URL] [--proof-rpc URL] [--policy ...] [--agreement {default,strict}] [--json] [--save-capture FILE]` | opt-in live session |
 
+## Safety model
+
+- Read-only: no keys, no transactions, no custody. The live path only
+  sends allowlisted JSON-RPC read methods (`eth_blockNumber`,
+  `eth_getBlockByNumber`, `eth_getProof`, `eth_call`, `eth_getStorageAt`)
+  to http(s) URLs, with a 4 MiB response cap.
+- Offline by default: only `verify-site` performs network I/O, and only
+  when no transport is injected. The test suite blocks outbound sockets.
+- Untrusted input: malformed proofs, RLP, trie nodes, words and captures
+  raise documented error classes only (see
+  [docs/robustness.md](docs/robustness.md)).
+- No silent claims: reads outside TAP-21 §8.1 (`accountOf`, ...) are
+  reported as `notCovered` and never marked proof-verified.
+
 ## Documentation
 
 - [docs/conformance.md](docs/conformance.md) — vector suite, rows and output
@@ -71,19 +89,37 @@ errors. `check-vectors` exits 0 or 1 only.
 - [docs/robustness.md](docs/robustness.md) — error taxonomy, strict parsing, offline-only guarantees
 - [docs/live-smoke.md](docs/live-smoke.md) — opt-in live smoke
 - [AUDIT.md](AUDIT.md) — self-review and known limitations
+- [CONTRIBUTING.md](CONTRIBUTING.md) — development setup, checks and release process
+- [SECURITY.md](SECURITY.md) — how to report a vulnerability privately
 - [CHANGELOG.md](CHANGELOG.md)
+
+## Repository layout
+
+| Path | Contents |
+|---|---|
+| `src/tap21_verify/` | typed package (`py.typed`), zero runtime dependencies |
+| `tests/` | offline pytest + Hypothesis suite, schema validation, fake-transport sessions |
+| `schema/` | JSON Schemas for `report-v1` and `capture-v1` |
+| `vectors/tap-21/` | pinned upstream TAP-21 spec and vectors (frozen Day-1 artifact) |
+| `poc/` | frozen Day-1 proof-of-concept and vector runner |
+| `docs/` | conformance, layouts, robustness and live-smoke notes |
+| `scripts/live_smoke.py` | opt-in live session script (never run by CI or tests) |
+| `.github/` | CI, release workflow (PyPI trusted publishing) and Dependabot |
 
 ## Development
 
 ```sh
 python -m pip install -e .[dev]
-ruff check src tests
+ruff check src tests scripts
 mypy src
 python -m pytest --cov=tap21_verify --cov-report=term-missing
+python -m build
 ```
 
 The suite is offline: outbound sockets are blocked for the whole session.
-Live RPC is never a test or acceptance gate.
+Live RPC is never a test or acceptance gate. CI runs the suite on Ubuntu
+and Windows across Python 3.10–3.13. See
+[CONTRIBUTING.md](CONTRIBUTING.md) for details.
 
 ## Pinned upstream artifacts
 

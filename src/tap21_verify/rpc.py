@@ -3,16 +3,19 @@ from __future__ import annotations
 
 import http.client
 import json
+import math
 import urllib.error
 import urllib.parse
 import urllib.request
 from collections.abc import Sequence
 from typing import Any, Protocol, runtime_checkable
 
+from ._version import __version__
 from .errors import ConfigurationError, ResponseTooLarge, RevertError, RpcError, TransportError
 
 MAX_RESPONSE_BYTES = 4 * 1024 * 1024
 RPC_ID = 1
+MAX_JSON_INT_DIGITS = 1000
 
 #: The only methods this client may ever send (TAP-10 + TAP-21 reads; all read-only).
 ALLOWED_METHODS: frozenset[str] = frozenset(
@@ -41,12 +44,16 @@ class Transport(Protocol):
 
 
 def validate_url(url: str) -> str:
-    """Check that *url* is an http(s) URL with a host; return it unchanged."""
+    """Check that *url* is an http(s) URL with a host and valid port; return it unchanged."""
     if not isinstance(url, str):
         raise ConfigurationError("RPC URL must be a string")
-    parsed = urllib.parse.urlparse(url)
-    if parsed.scheme not in ("http", "https") or not parsed.netloc:
-        raise ConfigurationError(f"RPC URL must be http(s)://host[/path], got {url!r}")
+    try:
+        parsed = urllib.parse.urlparse(url)
+        port = parsed.port
+    except ValueError as exc:
+        raise ConfigurationError(f"RPC URL is malformed: {url!r} ({exc})") from exc
+    if parsed.scheme not in ("http", "https") or not parsed.hostname or port == 0:
+        raise ConfigurationError(f"RPC URL must be http(s)://host[:port][/path], got {url!r}")
     return url
 
 
@@ -63,21 +70,53 @@ def _reject_constant(name: str) -> Any:
     raise TransportError(f"malformed JSON-RPC response: invalid constant {name}")
 
 
+def _parse_int(literal: str) -> int:
+    if len(literal) > MAX_JSON_INT_DIGITS:
+        raise TransportError(f"malformed JSON-RPC response: integer literal exceeds {MAX_JSON_INT_DIGITS} digits")
+    return int(literal)
+
+
+def _parse_float(literal: str) -> float:
+    try:
+        value = float(literal)
+    except ValueError as exc:
+        raise TransportError(f"malformed JSON-RPC response: {exc}") from exc
+    if not math.isfinite(value):
+        raise TransportError("malformed JSON-RPC response: non-finite number")
+    return value
+
+
 def _parse_response(raw: bytes) -> Any:
-    """Parse a JSON-RPC envelope (already bounded to the response cap)."""
+    """Parse a JSON-RPC envelope (already bounded to the response cap).
+
+    Duplicate keys, non-finite numbers, integers over 1000 digits and nesting
+    that exhausts the recursion limit are all reported as :class:`TransportError`
+    rather than leaking interpreter-specific exceptions.
+    """
     try:
         text = raw.decode("utf-8")
     except UnicodeDecodeError as exc:
         raise TransportError(f"malformed JSON-RPC response: invalid UTF-8 ({exc})") from exc
     try:
-        envelope = json.loads(text, object_pairs_hook=_reject_duplicates, parse_constant=_reject_constant)
+        envelope = json.loads(
+            text,
+            object_pairs_hook=_reject_duplicates,
+            parse_constant=_reject_constant,
+            parse_int=_parse_int,
+            parse_float=_parse_float,
+        )
     except json.JSONDecodeError as exc:
+        raise TransportError(f"malformed JSON-RPC response: {exc}") from exc
+    except RecursionError as exc:
+        raise TransportError("malformed JSON-RPC response: nesting is too deep") from exc
+    except ValueError as exc:
         raise TransportError(f"malformed JSON-RPC response: {exc}") from exc
     if not isinstance(envelope, dict):
         raise TransportError("malformed JSON-RPC response: not an object")
     if envelope.get("jsonrpc") != "2.0":
         raise TransportError("malformed JSON-RPC response: jsonrpc is not '2.0'")
-    if envelope.get("id") != RPC_ID:
+    msg_id = envelope.get("id")
+    if isinstance(msg_id, bool) or not isinstance(msg_id, int) or msg_id != RPC_ID:
         raise TransportError("malformed JSON-RPC response: id does not match the request")
     has_result = "result" in envelope
     has_error = "error" in envelope
@@ -127,7 +166,7 @@ class StdlibTransport:
             headers={
                 "Content-Type": "application/json",
                 "Accept": "application/json",
-                "User-Agent": "tap21-verify/0.1.0",
+                "User-Agent": f"tap21-verify/{__version__}",
             },
             method="POST",
         )

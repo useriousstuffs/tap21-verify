@@ -70,5 +70,5 @@ Each row exercises a TAP clause directly:
 - **§7.3–7.5** — slot formulas, gate comparisons and decoded read values for
   the BSC and Base layouts in `layouts-mainnet.json`.
 
-See [docs/layouts.md](docs/layouts.md) for the slot arithmetic and
-[docs/robustness.md](docs/robustness.md) for the error taxonomy.
+See [layouts.md](layouts.md) for the slot arithmetic and
+[robustness.md](robustness.md) for the error taxonomy.

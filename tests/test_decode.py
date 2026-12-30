@@ -84,6 +84,27 @@ def test_loads_strict_rejects_bad_json_and_bad_utf8() -> None:
         loads_strict(b'{"a": "\xff"}')
 
 
+def test_loads_strict_rejects_huge_integers_and_overflowing_floats() -> None:
+    # 1000-digit integers are accepted on every supported Python version; 1001 are not.
+    assert loads_strict("9" * 1000) == int("9" * 1000)
+    for text in ("9" * 1001, "-" + "9" * 1001, b"1" + b"0" * 5000, "[" + "9" * 5000 + "]"):
+        with pytest.raises(CaptureError, match="integer literal exceeds 1000 digits"):
+            loads_strict(text)
+    for text in ("1e999", "-1e999", "[1e308, 1e309]"):
+        with pytest.raises(CaptureError, match="non-finite number"):
+            loads_strict(text)
+
+
+def test_loads_strict_rejects_deep_nesting_and_non_text() -> None:
+    with pytest.raises(CaptureError, match="nesting is too deep"):
+        loads_strict("[" * 100_000 + "]" * 100_000)
+    with pytest.raises(CaptureError, match="nesting is too deep"):
+        loads_strict('{"a":' * 100_000 + "1" + "}" * 100_000)
+    for bad in (None, 123, 1.5, ["{}"], {"a": 1}):
+        with pytest.raises(CaptureError, match="must be text"):
+            loads_strict(bad)  # type: ignore[arg-type]
+
+
 # ---------------------------------------------------------------------------
 # Inputs / Contracts
 # ---------------------------------------------------------------------------

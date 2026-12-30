@@ -1,0 +1,56 @@
+name: Release
+
+# Publishes to PyPI via trusted publishing (OIDC) when a GitHub Release is published.
+# Setup required once on PyPI: trusted publisher for this repository, workflow
+# "release.yml" and environment "pypi".
+on:
+  release:
+    types: [published]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-${{ github.event.release.tag_name }}
+  cancel-in-progress: false
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    environment:
+      name: pypi
+      url: https://pypi.org/project/tap21-verify/
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.12"
+      - name: Check release tag matches package version
+        env:
+          TAG: ${{ github.event.release.tag_name }}
+        run: |
+          python - <<'PY'
+          import os
+          import runpy
+
+          version = runpy.run_path("src/tap21_verify/_version.py")["__version__"]
+          tag = os.environ["TAG"]
+          if tag != f"v{version}":
+              raise SystemExit(f"release tag {tag!r} does not match package version v{version}")
+          print(f"release tag {tag} matches package version {version}")
+          PY
+      - run: python -m pip install build
+      - run: python -m build
+      - name: Smoke-test the built wheel in a fresh environment
+        run: |
+          python -m venv /tmp/smoke-venv
+          /tmp/smoke-venv/bin/python -m pip install dist/*.whl
+          /tmp/smoke-venv/bin/tap21-verify --version
+          /tmp/smoke-venv/bin/tap21-verify check-vectors
+          /tmp/smoke-venv/bin/python -m tap21_verify --version
+      - name: Publish distributions to PyPI
+        uses: pypa/gh-action-pypi-publish@7245906fb61fa33a13554f9d5fb856fe61758086 # v1.14.3

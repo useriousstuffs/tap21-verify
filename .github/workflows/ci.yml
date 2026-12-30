@@ -3,17 +3,26 @@ name: CI
 on:
   push:
   pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
 
 jobs:
   lint:
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: "3.12"
       - run: python -m pip install -e .[dev]
-      - run: ruff check src tests
+      - run: ruff check src tests scripts
       - run: mypy src
 
   test:
@@ -23,6 +32,7 @@ jobs:
         os: [ubuntu-latest, windows-latest]
         python-version: ["3.10", "3.11", "3.12", "3.13"]
     runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
@@ -33,6 +43,7 @@ jobs:
 
   build:
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
@@ -42,6 +53,14 @@ jobs:
       - run: python -m build
       - run: python -m venv /tmp/smoke-venv
       - run: /tmp/smoke-venv/bin/python -m pip install dist/*.whl
-      - run: /tmp/smoke-venv/bin/tap21-verify --version
-      - run: /tmp/smoke-venv/bin/tap21-verify check-vectors
-      - run: /tmp/smoke-venv/bin/python -m tap21_verify --version
+      # Run outside the checkout so check-vectors can only use the vectors bundled in the wheel.
+      - name: Smoke-test the installed wheel
+        working-directory: /tmp
+        run: |
+          /tmp/smoke-venv/bin/tap21-verify --version
+          /tmp/smoke-venv/bin/tap21-verify check-vectors
+          /tmp/smoke-venv/bin/python -m tap21_verify --version
+      - name: Decode the pinned vector bundle with the installed wheel
+        run: |
+          /tmp/smoke-venv/bin/tap21-verify decode --chain 56 --capture vectors/tap-21/layouts-mainnet.json --json > /dev/null
+          /tmp/smoke-venv/bin/tap21-verify decode --chain 8453 --capture vectors/tap-21/layouts-mainnet.json --json > /dev/null

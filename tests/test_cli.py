@@ -32,10 +32,10 @@ from helpers import (
 import tap21_verify.cli as cli
 from tap21_verify import __version__
 from tap21_verify.abi import cpu_count_call
-from tap21_verify.decode import DECODED_KEYS, capture_from_record, capture_to_dict
+from tap21_verify.decode import DECODED_KEYS, capture_from_record, capture_to_dict, evaluate_capture
 from tap21_verify.errors import RpcError
 from tap21_verify.layouts import compute_slots
-from tap21_verify.report import dump_json
+from tap21_verify.report import dump_json, format_report_text
 from tap21_verify.session import GRACE_SECONDS, Endpoint, Inputs, SessionConfig
 from tap21_verify.vectors import CaseResult, RowResult, VectorReport, format_vector_report
 
@@ -401,6 +401,14 @@ def test_decode_vector_records_json_text_and_policy(
     assert "block 124927736" in out
     assert "not covered by TAP-21 §8.1 (never proof-verified): accountOf" in out
     assert "summary: proven=6 proof-unavailable=0 proof-mismatch=0 not-covered=1  exit=0" in out
+
+
+def test_format_report_text_uses_chain_registry_and_falls_back() -> None:
+    report = evaluate_capture(build_capture(default_site()))
+    for chain_id, name in ((56, "BNB Smart Chain"), (8453, "Base"), (196, "X Layer")):
+        first = format_report_text({**report, "chainId": chain_id}).splitlines()[0]
+        assert first.startswith(f"chain {chain_id} ({name})  policy ")
+    assert format_report_text({**report, "chainId": 999}).splitlines()[0].startswith("chain 999 (999)  policy ")
 
 
 def test_decode_exit_codes_and_errors(
