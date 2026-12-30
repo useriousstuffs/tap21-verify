@@ -14,7 +14,7 @@ be relied on by other software. Security reports are taken seriously.
 **Do not open a public issue.** Use GitHub's private vulnerability
 reporting:
 
-<https://github.com/zynorr/tap21-verify/security/advisories/new>
+<https://github.com/useriousstuffs/tap21-verify/security/advisories/new>
 
 Please include:
 

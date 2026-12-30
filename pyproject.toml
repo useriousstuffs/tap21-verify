@@ -43,9 +43,9 @@ dev = [
 tap21-verify = "tap21_verify.cli:entrypoint"
 
 [project.urls]
-Homepage = "https://github.com/zynorr/tap21-verify"
-Source = "https://github.com/zynorr/tap21-verify"
-Issues = "https://github.com/zynorr/tap21-verify/issues"
+Homepage = "https://github.com/useriousstuffs/tap21-verify"
+Source = "https://github.com/useriousstuffs/tap21-verify"
+Issues = "https://github.com/useriousstuffs/tap21-verify/issues"
 
 [tool.hatch.version]
 path = "src/tap21_verify/_version.py"

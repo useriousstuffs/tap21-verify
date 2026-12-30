@@ -1,6 +1,6 @@
 # tap21-verify
 
-[![CI](https://github.com/zynorr/tap21-verify/actions/workflows/ci.yml/badge.svg)](https://github.com/zynorr/tap21-verify/actions/workflows/ci.yml)
+[![CI](https://github.com/useriousstuffs/tap21-verify/actions/workflows/ci.yml/badge.svg)](https://github.com/useriousstuffs/tap21-verify/actions/workflows/ci.yml)
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 
 **An independent, zero-dependency Python implementation of TAP-21
