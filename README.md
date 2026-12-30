@@ -105,6 +105,7 @@ errors. `check-vectors` exits 0 or 1 only.
 | `docs/` | conformance, layouts, robustness and live-smoke notes |
 | `scripts/live_smoke.py` | opt-in live session script (never run by CI or tests) |
 | `.github/` | CI, release workflow (PyPI trusted publishing) and Dependabot |
+| `NOTICE` | third-party licence notice for the pinned upstream vectors |
 
 ## Development
 
@@ -130,4 +131,4 @@ and its four test-vector files, with checksums and licences recorded in
 ## License
 
 Code: [MIT](LICENSE). TAP-21 specification and test vectors: CC0-1.0 (see
-`UPSTREAM.md`).
+[`NOTICE`](NOTICE) and `vectors/tap-21/UPSTREAM.md`).

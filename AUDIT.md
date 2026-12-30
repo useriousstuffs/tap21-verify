@@ -31,17 +31,37 @@ console script `tap21-verify`) implementing:
 ## How it was tested
 
 - The pinned vector suite: 428 checks, all passing (10 rows).
-- Unit, integration and property tests (598 tests total) covering every
+- Unit, integration and property tests (605 tests total) covering every
   module: parsing, trie/proof edge cases, gates, outcomes, sessions with
   fake transports and virtual clocks, CLI behaviour including exit
   codes and usage errors, JSON schema validation of `report-v1` and
-  `capture-v1`, and Hypothesis property tests (RLP round-trip,
-  garbage-input handling, trie proof round-trip, word/slot/quantity
-  round-trips).
+  `capture-v1`, tampered-vector negative controls, and Hypothesis property
+  tests (RLP round-trip, garbage-input handling, trie proof round-trip,
+  word/slot/quantity round-trips).
 - `ruff check` clean on `src`, `tests` and `scripts`; `mypy --strict`
   clean on `src` (21 source files).
-- Measured branch coverage 97.55% overall (branch coverage enabled,
+- Measured branch coverage 97.71% overall (branch coverage enabled,
   95% floor configured in `pyproject.toml`).
+
+### Live smoke (2026-12-30)
+
+Opt-in `scripts/live_smoke.py` runs against public RPC endpoints (three
+per chain, default policy and strict agreement) produced a spec-consistent
+exit code 2 with an adopted state root (3 reads `proven`, 3 reads
+`proof-unavailable` with reason `gate-failed`, 0 `proof-mismatch`):
+
+- BSC (56), block 142365246: factory implementation proven
+  `0x51535d8e41fe8e9b26134ed6deeee71a66b33fc4` vs TAP-21 required
+  `0xa68ccf4931d98ad0a4be15ee40542edc0dec6422`, so the factory gate fails
+  and the factory-dependent reads (`cpuAt`, `cpuCount`, `isCPU`) are
+  `proof-unavailable`; `beaconImplementation`, `fileInfo` and `ownerOf`
+  are `proven`.
+- Base (8453), block 77211096: factory implementation proven
+  `0xefc6b7eaea35a4894c980b74cb1d5d468ae2b4d4` vs required
+  `0x74956236ab64ed143933040b4137e8a352e4d17b`, with the same
+  3 proven / 3 unavailable split.
+- Saving each live capture with `--save-capture` and replaying it offline
+  with `tap21-verify decode` reproduced the live JSON report byte-for-byte.
 
 ## Hardening review (2026-12-30)
 
@@ -71,6 +91,14 @@ and fixed these issues:
   PEP 639, CI is least-privilege with timeouts and concurrency, a pinned
   PyPI trusted-publishing release workflow and Dependabot were added,
   and contributor/security docs were added.
+- Follow-up reviewer fixes: tampered proof bytes in the bundled vector
+  files now fail checks in the `check-vectors` report (all 428 checks are
+  still emitted) instead of raising `KeyError`/`InvalidWord`; vector JSON
+  is parsed strictly and guarded by per-row expected check counts;
+  `scripts/live_smoke.py` usage errors exit 1; dev dependencies and
+  hatchling are pinned exactly to Python 3.10-compatible versions; the
+  third-party vector notice moved from `LICENSE` to `NOTICE` so GitHub
+  detects the MIT license for the code.
 
 ## Known limitations
 
@@ -78,10 +106,11 @@ and fixed these issues:
 - Live RPC behavior is only exercised manually (`scripts/live_smoke.py`
   and opt-in runs). The automated suite always injects fake transports
   and blocks outbound sockets.
-- Vector-file validation checks top-level keys only: a vector file with
-  valid JSON but broken nested structure may still fail with a
-  `KeyError`/`TypeError` instead of a clean `ConfigurationError`.
-  Fixing that is future work.
+- Vector-file validation parses JSON strictly, checks top-level keys and
+  guards the published per-row check counts, but arbitrary malformed
+  nested case fields outside those counts may still fail with a
+  `KeyError`/`TypeError` instead of a clean `ConfigurationError`. Full
+  nested schema validation of the upstream vector files is future work.
 - **`beaconImplementation` under strict header agreement**: TAP-10
   §13.8 requires the beacon implementation to be read under strict
   agreement. In `verify-site`, when default header adoption succeeds

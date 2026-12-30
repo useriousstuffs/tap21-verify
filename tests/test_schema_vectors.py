@@ -1,8 +1,9 @@
 """Schema validation for captures, reports and the vector report (``report-v1``/``capture-v1``).
 
 The pinned vector suite (428 checks) is run once per session by the
-``vector_report`` fixture; these tests check its constants and the JSON
-schemas that the CLI emits.
+``vector_report`` fixture; these tests check its constants, strict vector
+file handling, tampered-proof negative controls and the JSON schemas that
+the CLI emits.
 """
 from __future__ import annotations
 
@@ -33,6 +34,22 @@ from tap21_verify.vectors import (
 )
 
 SCHEMA_DIR = Path(__file__).resolve().parents[1] / "schema"
+VECTORS_DIR = Path(__file__).resolve().parents[1] / "vectors" / "tap-21"
+VECTOR_FILES = ("negative.json", "trie.json", "mainnet-bsc-11.1013.json", "layouts-mainnet.json")
+EXPECTED_ROW_COUNTS = (17, 23, 15, 3, 53, 5, 252, 5, 11, 44)
+
+
+def _copy_vectors(dst: Path) -> None:
+    for name in VECTOR_FILES:
+        (dst / name).write_bytes((VECTORS_DIR / name).read_bytes())
+
+
+def _write_json(path: Path, doc: Any) -> None:
+    path.write_text(json.dumps(doc), encoding="utf-8", newline="\n")
+
+
+def _flip_last_hex_nibble(word: str) -> str:
+    return word[:-1] + format(int(word[-1], 16) ^ 0xF, "x")
 
 
 def _load_schema(name: str) -> dict[str, Any]:
@@ -137,6 +154,61 @@ def test_run_vectors_malformed_top_level_raises(tmp_path: Path) -> None:
     (tmp_path / "layouts-mainnet.json").write_text("{}", encoding="utf-8")
     with pytest.raises(ConfigurationError, match="malformed vector file"):
         run_vectors(tmp_path)
+
+
+def test_run_vectors_rejects_duplicate_json_keys(tmp_path: Path) -> None:
+    text = (VECTORS_DIR / "negative.json").read_text(encoding="utf-8")
+    assert text.lstrip().startswith("{")
+    tampered = text.replace("{", '{"rlp": null, ', 1)
+    (tmp_path / "negative.json").write_text(tampered, encoding="utf-8", newline="\n")
+    with pytest.raises(ConfigurationError, match="duplicate JSON key"):
+        run_vectors(tmp_path)
+
+
+def test_run_vectors_rejects_missing_case(tmp_path: Path) -> None:
+    _copy_vectors(tmp_path)
+    path = tmp_path / "negative.json"
+    doc = json.loads(path.read_text(encoding="utf-8"))
+    doc["rlp"]["cases"].pop()
+    _write_json(path, doc)
+    with pytest.raises(ConfigurationError, match=r"expected 17, found 16"):
+        run_vectors(tmp_path)
+
+
+def test_run_vectors_malformed_nested_vector_raises(tmp_path: Path) -> None:
+    _write_json(
+        tmp_path / "negative.json",
+        {"rlp": {}, "trie": {"cases": []}, "account": {"cases": []}, "addressWord": {"cases": []}},
+    )
+    _write_json(tmp_path / "trie.json", {"cases": []})
+    _write_json(
+        tmp_path / "mainnet-bsc-11.1013.json",
+        {"block": {}, "accounts": [], "mutations": [], "wrongRoot": {}, "layoutCheck": {}, "reads": {}},
+    )
+    _write_json(tmp_path / "layouts-mainnet.json", {"chains": []})
+    with pytest.raises(ConfigurationError, match="malformed vector file"):
+        run_vectors(tmp_path)
+
+
+def test_run_vectors_mainnet_proof_tamper_reports_failures(tmp_path: Path) -> None:
+    """A flipped proof byte fails the affected checks; the run still reports all 428."""
+    _copy_vectors(tmp_path)
+    path = tmp_path / "mainnet-bsc-11.1013.json"
+    doc = json.loads(path.read_text(encoding="utf-8"))
+    proof = doc["accounts"][0]["answer"]["accountProof"]
+    proof[0] = _flip_last_hex_nibble(proof[0])
+    _write_json(path, doc)
+
+    report = run_vectors(tmp_path)
+
+    assert report.ok is False
+    assert report.total_passed == 425 and report.total_failed == 3
+    assert report.total_passed + report.total_failed == 428
+    assert [row.passed + row.failed for row in report.rows] == list(EXPECTED_ROW_COUNTS)
+    assert [row.failed for row in report.rows] == [0, 0, 0, 0, 0, 1, 0, 0, 2, 0]
+    failed = {case.name for case in report.cases if not case.passed}
+    assert "0x68224F668083c29e9800Be2a646d42d18cedF7e2" in failed
+    assert {"reads.cpuAt", "reads.isCPU"} <= failed
 
 
 def test_default_vectors_dir_resolves_to_repo() -> None:

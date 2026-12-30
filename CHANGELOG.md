@@ -18,19 +18,40 @@
 - `format_report_text` resolves chain names through the chain registry
   instead of a hard-coded chain list.
 - `is_hex_string("0x", 0)` now returns `True` for a zero-length byte string.
+- `check-vectors` / `run_vectors` report tampered proofs as failed checks
+  (still 428 checks) instead of crashing: `layouts-mainnet.json` missing
+  account proofs no longer raise `KeyError`/`InvalidWord` in gates or
+  decoded checks, and `mainnet-bsc-11.1013.json` missing words no longer
+  escape from the layout reads row.
+- Vector files are loaded with `loads_strict` (duplicate keys, non-finite
+  numbers, deep nesting and invalid JSON become `ConfigurationError`) and
+  the runner guards the published per-row check counts (17, 23, 15, 3, 53,
+  5, 252, 5, 11, 44 = 428), rejecting truncated or extended vector files
+  with `ConfigurationError`.
+- `scripts/live_smoke.py` usage errors now exit 1 like the CLI instead of
+  argparse's default exit 2.
 
 ### Changed
 
 - Package version is single-sourced in `tap21_verify/_version.py`; hatchling
   reads it dynamically and the RPC `User-Agent` uses it.
-- `pyproject.toml` uses PEP 639 license metadata, requires
-  `hatchling>=1.27`, and configures a 95% branch-coverage floor.
+- `pyproject.toml` uses PEP 639 license metadata, pins `hatchling==1.33.0`,
+  and configures a 95% branch-coverage floor.
+- Dev dependencies are pinned exactly to Python 3.10-compatible releases
+  (`build==1.6.1`, `coverage==7.16.2`, `hypothesis==6.168.5`,
+  `jsonschema==4.26.0`, `mypy==2.5.0`, `pytest==9.2.0`, `pytest-cov==7.1.0`,
+  `ruff==0.17.8`).
+- `LICENSE` is plain MIT text again; the third-party vector notice moved to
+  `NOTICE` (included in the sdist) so GitHub detects the MIT license, and
+  the README points to it.
 - `docs/conformance.md` relative links fixed.
 
 ### Added
 
 - `CONTRIBUTING.md`, `SECURITY.md`, issue templates and a pull-request
   template.
+- `NOTICE`, `tests/test_live_smoke.py`, and tampered-vector negative-control
+  tests in `tests/test_schema_vectors.py` and `tests/test_cli.py`.
 - `release.yml` workflow: publishes to PyPI via trusted publishing when a
   GitHub Release is published, after checking the tag against
   `_version.py` and smoke-testing the wheel offline. All actions are pinned
@@ -39,7 +60,7 @@
 - CI hardening: least-privilege permissions, concurrency group, job
   timeouts, linting of `scripts/`, and a wheel smoke test run outside the
   checkout so `check-vectors` must use the vectors bundled in the wheel.
-- Regression tests for every fix above (598 tests total; 97.55% branch
+- Regression tests for every fix above (605 tests total; 97.71% branch
   coverage).
 
 ## 0.1.0 - 2026-12-29

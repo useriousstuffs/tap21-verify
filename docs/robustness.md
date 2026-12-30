@@ -73,13 +73,23 @@ live RPC call.
 - `1` — usage error, configuration error, I/O failure, or internal error
   (argparse usage errors also exit 1, not 2).
 
-`check-vectors` exits 0 or 1 only.
+`check-vectors` exits 0 or 1 only. The opt-in `scripts/live_smoke.py`
+follows the same usage-error exit code 1.
 
 ## Vector file handling
 
-`run_vectors` reports unreadable or unparseable vector files with
-`ConfigurationError` (CLI exit 1). Vector files with the wrong top-level
-shape are also rejected with a `ConfigurationError` instead of crashing.
+`run_vectors` loads vector files with `loads_strict` (duplicate JSON keys,
+non-finite numbers, deep nesting, oversized integers and invalid JSON
+become `ConfigurationError`), checks the top-level keys, and enforces the
+published 428-check row shape (17, 23, 15, 3, 53, 5, 252, 5, 11, 44)
+before running. Unreadable, truncated, extended or malformed-count vector
+sets are rejected with `ConfigurationError` (CLI exit 1) instead of
+crashing.
+
+A proof that fails verification inside a vector file is a failed check,
+not an operational error: rows 6 and 9 report the failed account/reads,
+and row 10 appends failed gate and decoded checks when a required account
+proof is unavailable, so the report still contains all 428 checks.
 
 ## Agreement and capture semantics
 
@@ -114,6 +124,7 @@ worth knowing when reading a report (also recorded in
   audited.
 - Live RPC behavior is only exercised manually (opt-in); the automated
   suite uses injected fake transports.
-- Vector-file validation covers top-level structure; a vector file with
-  valid JSON but broken nested structure can fail with a `KeyError` or
-  `TypeError` rather than `ConfigurationError` (see `AUDIT.md`).
+- Vector-file validation covers strict JSON parsing, top-level keys and
+  expected per-row check counts; arbitrary malformed nested case fields
+  outside those counts can still fail with a `KeyError` or `TypeError`
+  rather than `ConfigurationError` (see `AUDIT.md`).

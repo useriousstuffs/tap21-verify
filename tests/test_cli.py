@@ -3,8 +3,9 @@
 All ``verify-site`` tests inject :class:`helpers.VectorTransport` and a fixed
 clock; the session socket guard in ``conftest.py`` makes any accidental live
 network access fail the test.  ``check-vectors`` is exercised with synthetic
-:class:`VectorReport` objects (the real 428-check run lives in the session
-fixture and in ``test_schema_vectors.py``).
+:class:`VectorReport` objects, missing/corrupt vector files and one tampered
+vector copy (the real 428-check run lives in the session fixture and in
+``test_schema_vectors.py``).
 """
 from __future__ import annotations
 
@@ -1112,3 +1113,32 @@ def test_check_vectors_real_missing_or_corrupt_vector_files(tmp_path: Path) -> N
     assert code == 1 and out == ""
     assert "cannot load vector file" in err
     assert "negative.json" in err
+
+
+def test_check_vectors_tampered_layout_proof_reports_failures(tmp_path: Path) -> None:
+    """A tampered account proof is a failed check in the report, not a crash."""
+    source = Path(__file__).resolve().parents[1] / "vectors" / "tap-21"
+    for name in ("negative.json", "trie.json", "mainnet-bsc-11.1013.json", "layouts-mainnet.json"):
+        (tmp_path / name).write_bytes((source / name).read_bytes())
+    path = tmp_path / "layouts-mainnet.json"
+    doc = json.loads(path.read_text(encoding="utf-8"))
+    chain = doc["chains"][0]
+    proof = chain["accounts"][0]["answer"]["accountProof"]
+    proof[0] = proof[0][:-1] + format(int(proof[0][-1], 16) ^ 0xF, "x")
+    path.write_text(json.dumps(doc), encoding="utf-8", newline="\n")
+
+    code, out, err = run_cli(["check-vectors", str(tmp_path), "--json"])
+
+    assert code == 1 and err == ""
+    report = json.loads(out)
+    assert report["ok"] is False
+    assert report["summary"] == {"passed": 424, "failed": 4, "checks": 428}
+    assert [row["passed"] + row["failed"] for row in report["rows"]] == [17, 23, 15, 3, 53, 5, 252, 5, 11, 44]
+    failures = [case for case in report["cases"] if not case["passed"]]
+    assert len(failures) == 4
+    names = {case["name"] for case in failures}
+    assert f"{chain['name']} account {chain['accounts'][0]['address']}" in names
+    assert f"{chain['name']} gate factoryImplementation" in names
+    assert f"{chain['name']} decoded values" in names
+    assert f"{chain['name']} reads equal decoded" in names
+    assert all("detail" in case for case in failures)

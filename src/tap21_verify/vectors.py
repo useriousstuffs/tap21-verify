@@ -12,8 +12,8 @@ from pathlib import Path
 from typing import Any
 
 from .chains import get_chain
-from .decode import DECODED_KEYS
-from .errors import ConfigurationError, Reject
+from .decode import DECODED_KEYS, loads_strict
+from .errors import CaptureError, ConfigurationError, LayoutUnavailable, Reject
 from .gates import evaluate_gates
 from .hex import to_hex
 from .layouts import (
@@ -128,6 +128,9 @@ ROW_NAMES: tuple[str, ...] = (
     "layouts-mainnet: slots, 8 proofs, 10 gates, decoded",
 )
 
+#: Expected check count per row: the published Day-1 suite has 428 checks.
+EXPECTED_ROW_COUNTS: tuple[int, ...] = (17, 23, 15, 3, 53, 5, 252, 5, 11, 44)
+
 
 def default_vectors_dir() -> Path:
     """Locate the pinned vectors: packaged copy first, then the repository checkout."""
@@ -143,8 +146,8 @@ def default_vectors_dir() -> Path:
 def _load(vdir: Path, filename: str) -> Any:
     path = vdir / filename
     try:
-        return json.loads(path.read_text(encoding="utf-8"))
-    except (OSError, json.JSONDecodeError, UnicodeDecodeError) as exc:
+        return loads_strict(path.read_text(encoding="utf-8"))
+    except (OSError, UnicodeDecodeError, CaptureError) as exc:
         raise ConfigurationError(f"cannot load vector file {path}: {exc}") from exc
 
 
@@ -154,6 +157,53 @@ def _expect_top_level(data: Any, keys: tuple[str, ...], path: Path) -> dict[str,
         found = sorted(data) if isinstance(data, dict) else data
         raise ConfigurationError(f"malformed vector file {path}: expected top-level keys {list(keys)}, found {found}")
     return data
+
+
+def _require_row_counts(counts: tuple[int, ...], directory: Path) -> None:
+    """Require the published 428-check row shape (detects truncated or extended vector files)."""
+    if counts == EXPECTED_ROW_COUNTS:
+        return
+    diffs = [
+        f"{name!r}: expected {want}, found {got}"
+        for name, want, got in zip(ROW_NAMES, EXPECTED_ROW_COUNTS, counts, strict=False)
+        if want != got
+    ]
+    if len(counts) != len(EXPECTED_ROW_COUNTS):
+        diffs.append(f"expected {len(EXPECTED_ROW_COUNTS)} rows, found {len(counts)}")
+    raise ConfigurationError(f"unexpected vector case counts in {directory}: " + "; ".join(diffs))
+
+
+def _vector_row_counts(
+    neg: dict[str, Any],
+    trie: dict[str, Any],
+    main: dict[str, Any],
+    lay: dict[str, Any],
+    directory: Path,
+) -> tuple[int, ...]:
+    """Count checks implied by the loaded vectors before running any of them."""
+    try:
+        return (
+            len(neg["rlp"]["cases"]),
+            len(neg["trie"]["cases"]),
+            len(neg["account"]["cases"]),
+            len(neg["addressWord"]["cases"]),
+            sum(len(case["proofs"]) for case in trie["cases"]),
+            len(main["accounts"]),
+            len(main["mutations"]),
+            len(main["accounts"]),
+            11,
+            sum(11 + len(chain["accounts"]) + 5 + 2 for chain in lay["chains"]),
+        )
+    except (KeyError, TypeError) as exc:
+        raise ConfigurationError(f"malformed vector file in {directory}: {exc}") from exc
+
+
+def _safe_address_hex(values: dict[int, int], slot: int) -> str | None:
+    """Address-word at *slot* from proven values, or ``None`` if absent or malformed."""
+    try:
+        return address_word_hex(values.get(slot))
+    except Reject:
+        return None
 
 
 def _account_matches(proof: AccountProof, expect: dict[str, Any]) -> bool:
@@ -195,6 +245,7 @@ def run_vectors(vdir: str | Path | None = None) -> VectorReport:
     _expect_top_level(main, ("block", "accounts", "mutations", "wrongRoot", "layoutCheck", "reads"), directory / "mainnet-bsc-11.1013.json")
     lay = _load(directory, "layouts-mainnet.json")
     _expect_top_level(lay, ("chains",), directory / "layouts-mainnet.json")
+    _require_row_counts(_vector_row_counts(neg, trie, main, lay, directory), directory)
 
     cases: list[CaseResult] = []
     rows: list[RowResult] = []
@@ -345,11 +396,16 @@ def run_vectors(vdir: str | Path | None = None) -> VectorReport:
     add_case("reads.size", size_word is not None and size_word % (1 << 32) == reads["size"])
     hash_word = site_vals.get((f + 2) % (1 << 256))
     add_case("reads.sha256Hash", hash_word is not None and to_hex(hash_word.to_bytes(32, "big")) == reads["sha256Hash"].lower())
-    owner_hex = address_word_hex(processor_vals.get(owner_of_slot(int(lc["tokenId"]))))
-    add_case("reads.ownerOf", owner_hex == reads["ownerOf"].lower(), f"got {owner_hex!r}")
-    cpu_at_hex = address_word_hex(factory_vals.get(cpu_at_slot(int(lc["processor"]))))
-    add_case("reads.cpuAt", cpu_at_hex == reads["cpuAt"].lower(), f"got {cpu_at_hex!r}")
-    add_case("reads.isCPU", (factory_vals.get(is_cpu_slot(proc_addr)) == 1) == reads["isCPU"])
+    owner_hex = _safe_address_hex(processor_vals, owner_of_slot(int(lc["tokenId"])))
+    add_case("reads.ownerOf", owner_hex is not None and owner_hex == reads["ownerOf"].lower(), f"got {owner_hex!r}")
+    cpu_at_hex = _safe_address_hex(factory_vals, cpu_at_slot(int(lc["processor"])))
+    add_case("reads.cpuAt", cpu_at_hex is not None and cpu_at_hex == reads["cpuAt"].lower(), f"got {cpu_at_hex!r}")
+    is_cpu_word = factory_vals.get(is_cpu_slot(proc_addr))
+    add_case(
+        "reads.isCPU",
+        is_cpu_word is not None and (is_cpu_word == 1) == reads["isCPU"],
+        f"got {is_cpu_word!r}",
+    )
     finish_row(group)
 
     # 10. layouts-mainnet.json: both chains
@@ -378,7 +434,7 @@ def run_vectors(vdir: str | Path | None = None) -> VectorReport:
             ok = sm[key] == want
             cases.append(CaseResult(group, f"{chain_name} slot {key}", ok, None if ok else f"{want} != {sm[key]}"))
 
-        proofs_by: dict[str, AccountProof] = {}
+        proofs_by: dict[str, AccountProof | None] = {}
         for a in ch["accounts"]:
             name = f"{chain_name} account {a['address']}"
             try:
@@ -387,15 +443,19 @@ def run_vectors(vdir: str | Path | None = None) -> VectorReport:
                 ok = _account_matches(proof, a["expect"])
                 detail = None if ok else "expect mismatch"
             except Reject as exc:
+                proofs_by[a["address"].lower()] = None
                 ok, detail = False, str(exc)
             cases.append(CaseResult(group, name, ok, detail))
 
-        fac = proofs_by[con["factory"].lower()]
-        site = proofs_by[con["siteStore"].lower()]
-        proc = proofs_by[con["processor"].lower()]
-        bcn = proofs_by[con["beacon"].lower()]
+        fac = proofs_by.get(con["factory"].lower())
+        site = proofs_by.get(con["siteStore"].lower())
+        proc = proofs_by.get(con["processor"].lower())
+        bcn = proofs_by.get(con["beacon"].lower())
 
-        got_gates = evaluate_gates(get_chain(int(ch["chainId"])), factory=fac, site_store=site, processor=proc, beacon=bcn).to_dict()
+        got_gates = evaluate_gates(
+            get_chain(int(ch["chainId"])), factory=fac, site_store=site, processor=proc, beacon=bcn
+        ).to_dict()
+        bcn_code = None if bcn is None else to_hex(bcn.code_hash)
         req = {
             "factoryImplementation": fimpl,
             "siteStoreImplementation": simpl,
@@ -409,28 +469,47 @@ def run_vectors(vdir: str | Path | None = None) -> VectorReport:
                 g.get("required") == required
                 and g.get("holds") is True
                 and got_gates[key] == g
-                and to_hex(bcn.code_hash) == bcode
+                and bcn_code == bcode
             )
             detail = None if ok else f"computed={got_gates[key]} vector={g} required={required}"
             cases.append(CaseResult(group, f"{chain_name} gate {key}", ok, detail))
 
-        fi = decode_file_info_from_mapping(site.values, f)
-        decoded_want = {
-            "cpuCount": fac.values[CPU_COUNT_SLOT],
-            "cpuAt": address_word_hex(fac.values[int(sm["cpuAt"], 16)]),
-            "isCPU": fac.values[int(sm["isCPU"], 16)] == 1,
-            "ownerOf": address_word_hex(proc.values[int(sm["ownerOf"], 16)]),
-            "fileInfo": fi,
-            "beaconImplementation": address_word_hex(bcn.values[1]),
-        }
-        ordered = {key: decoded_want[key] for key in DECODED_KEYS}
-        ok = ordered == ch["decoded"]
-        cases.append(CaseResult(group, f"{chain_name} decoded values", ok, None if ok else f"{ordered} != {ch['decoded']}"))
-        reads_sub = {key: ch["reads"][key] for key in DECODED_KEYS}
-        ok = ordered == reads_sub
-        cases.append(CaseResult(group, f"{chain_name} reads equal decoded", ok, None if ok else f"{ordered} != {reads_sub}"))
+        ordered: dict[str, Any] | None = None
+        decode_error = "cannot decode proven values"
+        missing_roles = [
+            role
+            for role, proof in (("factory", fac), ("siteStore", site), ("processor", proc), ("beacon", bcn))
+            if proof is None
+        ]
+        if missing_roles:
+            decode_error = "required proof unavailable: " + ", ".join(missing_roles)
+        else:
+            assert fac is not None and site is not None and proc is not None and bcn is not None
+            try:
+                fi = decode_file_info_from_mapping(site.values, f)
+                decoded_want = {
+                    "cpuCount": fac.values[CPU_COUNT_SLOT],
+                    "cpuAt": address_word_hex(fac.values[int(sm["cpuAt"], 16)]),
+                    "isCPU": fac.values[int(sm["isCPU"], 16)] == 1,
+                    "ownerOf": address_word_hex(proc.values[int(sm["ownerOf"], 16)]),
+                    "fileInfo": fi,
+                    "beaconImplementation": address_word_hex(bcn.values[1]),
+                }
+                ordered = {key: decoded_want[key] for key in DECODED_KEYS}
+            except (KeyError, TypeError, ValueError, LayoutUnavailable) as exc:
+                decode_error = f"cannot decode proven values: {exc}"
+        if ordered is None:
+            cases.append(CaseResult(group, f"{chain_name} decoded values", False, decode_error))
+            cases.append(CaseResult(group, f"{chain_name} reads equal decoded", False, decode_error))
+        else:
+            ok = ordered == ch["decoded"]
+            cases.append(CaseResult(group, f"{chain_name} decoded values", ok, None if ok else f"{ordered} != {ch['decoded']}"))
+            reads_sub = {key: ch["reads"][key] for key in DECODED_KEYS}
+            ok = ordered == reads_sub
+            cases.append(CaseResult(group, f"{chain_name} reads equal decoded", ok, None if ok else f"{ordered} != {reads_sub}"))
     finish_row(group)
 
+    _require_row_counts(tuple(row.passed + row.failed for row in rows), directory)
     return VectorReport(directory=str(directory), rows=tuple(rows), cases=tuple(cases))
 
 

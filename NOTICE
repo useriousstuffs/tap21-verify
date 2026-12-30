@@ -1,0 +1,10 @@
+Third-party notices
+===================
+
+The code in this repository is licensed under the MIT License (see LICENSE).
+
+Files under vectors/tap-21/ are third-party artifacts under their own terms:
+the TAP-21 specification and vectors are published under CC0-1.0, and the
+trie.json cases copied from ethereum/tests are under the MIT License. See
+vectors/tap-21/UPSTREAM.md for upstream provenance, checksums and licence
+details.
