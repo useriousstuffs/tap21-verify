@@ -6,6 +6,9 @@ __pycache__/
 .ruff_cache/
 .hypothesis/
 
+# Coverage
+.coverage
+
 # Build and distribution
 build/
 dist/

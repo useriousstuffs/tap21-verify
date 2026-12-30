@@ -1,0 +1,114 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:tap21-verify:schema:capture-v1",
+  "title": "tap21-verify capture-v1",
+  "description": "Self-contained bundle for offline replay: adopted block header, TAP-10 answers (covered reads) and raw EIP-1186 proof answers. Written by verify-site --save-capture and consumed by decode/verify-file.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema",
+    "chainId",
+    "block",
+    "inputs",
+    "contracts",
+    "policy",
+    "accounts",
+    "reads"
+  ],
+  "properties": {
+    "schema": { "const": "capture-v1" },
+    "chainId": { "enum": [56, 8453, 196] },
+    "block": { "$ref": "#/$defs/block" },
+    "inputs": { "$ref": "#/$defs/inputs" },
+    "contracts": { "$ref": "#/$defs/contracts" },
+    "policy": { "enum": ["required", "opportunistic"] },
+    "accounts": {
+      "type": "array",
+      "items": { "$ref": "#/$defs/accountEntry" }
+    },
+    "reads": {
+      "type": "object",
+      "description": "TAP-10 adopted answers for covered reads; each key is optional (an omitted read is tap10-unavailable). Unknown keys are TAP-10 reads outside TAP-21 §8.1 and are listed as notCovered, never proof-verified.",
+      "additionalProperties": true,
+      "properties": {
+        "cpuCount": { "$ref": "#/$defs/uint256" },
+        "cpuAt": { "anyOf": [{ "$ref": "#/$defs/address" }, { "$ref": "#/$defs/revertAnswer" }] },
+        "isCPU": { "type": "boolean" },
+        "ownerOf": { "anyOf": [{ "$ref": "#/$defs/address" }, { "$ref": "#/$defs/revertAnswer" }] },
+        "fileInfo": { "$ref": "#/$defs/fileInfo" },
+        "beaconImplementation": { "anyOf": [{ "$ref": "#/$defs/address" }, { "$ref": "#/$defs/revertAnswer" }] }
+      }
+    }
+  },
+  "$defs": {
+    "address": { "type": "string", "pattern": "^0x[0-9a-f]{40}$" },
+    "bytes32": { "type": "string", "pattern": "^0x[0-9a-f]{64}$" },
+    "uint256": { "type": "integer", "minimum": 0, "maximum": 115792089237316195423570985008687907853269984665640564039457584007913129639935 },
+    "revertAnswer": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["revert"],
+      "properties": { "revert": { "const": true } }
+    },
+    "fileInfo": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["size", "updatedAt", "sha256Hash", "chunkCount", "contentType"],
+      "properties": {
+        "size": { "type": "integer", "minimum": 0, "maximum": 4294967295 },
+        "updatedAt": { "type": "integer", "minimum": 0, "maximum": 1099511627775 },
+        "sha256Hash": { "$ref": "#/$defs/bytes32" },
+        "chunkCount": { "$ref": "#/$defs/uint256" },
+        "contentType": { "type": "string" }
+      }
+    },
+    "block": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["number", "hash", "stateRoot"],
+      "properties": {
+        "number": { "type": "integer", "minimum": 0, "maximum": 18446744073709551615 },
+        "hash": { "$ref": "#/$defs/bytes32" },
+        "stateRoot": { "$ref": "#/$defs/bytes32" },
+        "pinLag": { "type": "integer", "minimum": 0, "maximum": 18446744073709551615 }
+      }
+    },
+    "inputs": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["container", "path", "tokenId", "processorNumber"],
+      "properties": {
+        "container": { "$ref": "#/$defs/address" },
+        "path": { "type": "string" },
+        "tokenId": { "$ref": "#/$defs/uint256" },
+        "processorNumber": { "$ref": "#/$defs/uint256" }
+      }
+    },
+    "contracts": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["factory", "siteStore", "processor", "beacon"],
+      "properties": {
+        "factory": { "$ref": "#/$defs/address" },
+        "siteStore": { "$ref": "#/$defs/address" },
+        "processor": { "anyOf": [{ "type": "null" }, { "$ref": "#/$defs/address" }] },
+        "beacon": { "$ref": "#/$defs/address" }
+      }
+    },
+    "accountEntry": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["address", "slots", "answer"],
+      "properties": {
+        "address": { "$ref": "#/$defs/address" },
+        "slots": {
+          "type": "array",
+          "items": { "$ref": "#/$defs/bytes32" }
+        },
+        "answer": {
+          "description": "Raw untrusted eth_getProof answer (EIP-1186); verified again by decode."
+        }
+      }
+    }
+  }
+}

@@ -1,0 +1,227 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:tap21-verify:schema:report-v1",
+  "title": "tap21-verify report-v1",
+  "description": "Structured result of an offline decode or a live verify-site session (TAP-21 §8). Deterministic: keys sorted in serialized output.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema",
+    "chainId",
+    "policy",
+    "block",
+    "stateRootAdopted",
+    "stateRootReason",
+    "inputs",
+    "contracts",
+    "gates",
+    "decoded",
+    "reads",
+    "notCovered",
+    "summary"
+  ],
+  "properties": {
+    "schema": { "const": "report-v1" },
+    "chainId": { "enum": [56, 8453, 196] },
+    "policy": { "$ref": "#/$defs/policy" },
+    "block": { "$ref": "#/$defs/block" },
+    "stateRootAdopted": { "type": "boolean" },
+    "stateRootReason": { "$ref": "#/$defs/stateRootReason" },
+    "inputs": { "$ref": "#/$defs/inputs" },
+    "contracts": { "$ref": "#/$defs/contracts" },
+    "gates": { "$ref": "#/$defs/gates" },
+    "decoded": { "$ref": "#/$defs/decoded" },
+    "reads": {
+      "type": "array",
+      "minItems": 6,
+      "maxItems": 6,
+      "items": { "$ref": "#/$defs/readEntry" }
+    },
+    "notCovered": {
+      "type": "array",
+      "items": { "type": "string" },
+      "uniqueItems": true
+    },
+    "summary": { "$ref": "#/$defs/summary" }
+  },
+  "$defs": {
+    "policy": { "enum": ["required", "opportunistic"] },
+    "address": { "type": "string", "pattern": "^0x[0-9a-f]{40}$" },
+    "bytes32": { "type": "string", "pattern": "^0x[0-9a-f]{64}$" },
+    "uint256": { "type": "integer", "minimum": 0, "maximum": 115792089237316195423570985008687907853269984665640564039457584007913129639935 },
+    "revertAnswer": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["revert"],
+      "properties": { "revert": { "const": true } }
+    },
+    "fileInfo": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["size", "updatedAt", "sha256Hash", "chunkCount", "contentType"],
+      "properties": {
+        "size": { "type": "integer", "minimum": 0, "maximum": 4294967295 },
+        "updatedAt": { "type": "integer", "minimum": 0, "maximum": 1099511627775 },
+        "sha256Hash": { "$ref": "#/$defs/bytes32" },
+        "chunkCount": { "$ref": "#/$defs/uint256" },
+        "contentType": { "type": "string" }
+      }
+    },
+    "readValue": {
+      "description": "Canonical JSON value of an adopted or proven covered read (shape depends on the read).",
+      "anyOf": [
+        { "$ref": "#/$defs/uint256" },
+        { "type": "boolean" },
+        { "$ref": "#/$defs/address" },
+        { "$ref": "#/$defs/revertAnswer" },
+        { "$ref": "#/$defs/fileInfo" }
+      ]
+    },
+    "readOrNull": {
+      "anyOf": [{ "type": "null" }, { "$ref": "#/$defs/readValue" }]
+    },
+    "block": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["number", "hash", "stateRoot"],
+      "properties": {
+        "number": {
+          "anyOf": [
+            { "type": "integer", "minimum": 0, "maximum": 18446744073709551615 },
+            { "type": "null" }
+          ]
+        },
+        "hash": { "anyOf": [{ "type": "null" }, { "$ref": "#/$defs/bytes32" }] },
+        "stateRoot": { "anyOf": [{ "type": "null" }, { "$ref": "#/$defs/bytes32" }] },
+        "pinLag": { "type": "integer", "minimum": 0, "maximum": 18446744073709551615 }
+      }
+    },
+    "stateRootReason": {
+      "enum": [
+        "adopted",
+        "single-operator",
+        "header-disagreement",
+        "header-unavailable",
+        "stale-block",
+        "pin-unavailable"
+      ]
+    },
+    "inputs": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["container", "path", "tokenId", "processorNumber"],
+      "properties": {
+        "container": { "$ref": "#/$defs/address" },
+        "path": { "type": "string" },
+        "tokenId": { "$ref": "#/$defs/uint256" },
+        "processorNumber": { "$ref": "#/$defs/uint256" }
+      }
+    },
+    "contracts": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["factory", "siteStore", "processor", "beacon"],
+      "properties": {
+        "factory": { "$ref": "#/$defs/address" },
+        "siteStore": { "$ref": "#/$defs/address" },
+        "processor": { "anyOf": [{ "type": "null" }, { "$ref": "#/$defs/address" }] },
+        "beacon": { "$ref": "#/$defs/address" }
+      }
+    },
+    "gate": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["proven", "required", "holds"],
+      "properties": {
+        "proven": { "anyOf": [{ "type": "null" }, { "type": "string", "pattern": "^0x[0-9a-f]{40}$" }, { "$ref": "#/$defs/bytes32" }] },
+        "required": { "anyOf": [{ "type": "string", "pattern": "^0x[0-9a-f]{40}$" }, { "$ref": "#/$defs/bytes32" }] },
+        "holds": { "type": "boolean" }
+      }
+    },
+    "gates": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "factoryImplementation",
+        "siteStoreImplementation",
+        "processorCodeHash",
+        "processorBeacon",
+        "beaconImplementation"
+      ],
+      "properties": {
+        "factoryImplementation": { "$ref": "#/$defs/gate" },
+        "siteStoreImplementation": { "$ref": "#/$defs/gate" },
+        "processorCodeHash": { "$ref": "#/$defs/gate" },
+        "processorBeacon": { "$ref": "#/$defs/gate" },
+        "beaconImplementation": { "$ref": "#/$defs/gate" }
+      }
+    },
+    "decoded": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "cpuCount",
+        "cpuAt",
+        "isCPU",
+        "ownerOf",
+        "fileInfo",
+        "beaconImplementation"
+      ],
+      "properties": {
+        "cpuCount": { "anyOf": [{ "type": "null" }, { "$ref": "#/$defs/uint256" }] },
+        "cpuAt": {
+          "anyOf": [
+            { "type": "null" },
+            { "$ref": "#/$defs/address" },
+            { "$ref": "#/$defs/revertAnswer" }
+          ]
+        },
+        "isCPU": { "anyOf": [{ "type": "null" }, { "type": "boolean" }] },
+        "ownerOf": {
+          "anyOf": [
+            { "type": "null" },
+            { "$ref": "#/$defs/address" },
+            { "$ref": "#/$defs/revertAnswer" }
+          ]
+        },
+        "fileInfo": { "anyOf": [{ "type": "null" }, { "$ref": "#/$defs/fileInfo" }] },
+        "beaconImplementation": { "anyOf": [{ "type": "null" }, { "$ref": "#/$defs/address" }] }
+      }
+    },
+    "readEntry": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["read", "outcome", "proofVerified", "accepted", "adopted", "proven", "reason"],
+      "properties": {
+        "read": { "enum": ["beaconImplementation", "cpuAt", "cpuCount", "fileInfo", "isCPU", "ownerOf"] },
+        "outcome": { "enum": ["proven", "proof-unavailable", "proof-mismatch"] },
+        "proofVerified": { "type": "boolean" },
+        "accepted": { "type": "boolean" },
+        "adopted": { "$ref": "#/$defs/readOrNull" },
+        "proven": { "$ref": "#/$defs/readOrNull" },
+        "reason": {
+          "enum": [
+            null,
+            "tap10-unavailable",
+            "state-root-not-adopted",
+            "proof-unavailable",
+            "gate-failed",
+            "layout-error",
+            "value-differs"
+          ]
+        }
+      }
+    },
+    "summary": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["proven", "proofUnavailable", "proofMismatch", "notCovered"],
+      "properties": {
+        "proven": { "type": "integer", "minimum": 0, "maximum": 6 },
+        "proofUnavailable": { "type": "integer", "minimum": 0, "maximum": 6 },
+        "proofMismatch": { "type": "integer", "minimum": 0, "maximum": 6 },
+        "notCovered": { "type": "integer", "minimum": 0 }
+      }
+    }
+  }
+}
